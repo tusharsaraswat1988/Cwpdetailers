@@ -75,6 +75,9 @@ type BranchItem = {
   cityId: number | null;
   cityName: string | null;
   address: string | null;
+  officeLatitude: number | null;
+  officeLongitude: number | null;
+  officeGeofenceRadiusMeters: number;
   phone: string | null;
   managerName: string | null;
   companyId: number | null;
@@ -165,6 +168,9 @@ type BranchForm = {
   city: string;
   cityId: string;
   address: string;
+  officeLatitude: string;
+  officeLongitude: string;
+  officeGeofenceRadiusMeters: string;
   phone: string;
   managerName: string;
   isCompanyOperated: boolean;
@@ -180,6 +186,9 @@ const emptyForm = (): BranchForm => ({
   city: "",
   cityId: "",
   address: "",
+  officeLatitude: "",
+  officeLongitude: "",
+  officeGeofenceRadiusMeters: "150",
   phone: "",
   managerName: "",
   isCompanyOperated: true,
@@ -282,6 +291,9 @@ export default function BranchesPage() {
       city: b.city,
       cityId: b.cityId ? String(b.cityId) : "",
       address: b.address || "",
+      officeLatitude: b.officeLatitude == null ? "" : String(b.officeLatitude),
+      officeLongitude: b.officeLongitude == null ? "" : String(b.officeLongitude),
+      officeGeofenceRadiusMeters: String(b.officeGeofenceRadiusMeters ?? 150),
       phone: b.phone || "",
       managerName: b.managerName || "",
       isCompanyOperated: b.isCompanyOperated,
@@ -445,6 +457,16 @@ export default function BranchesPage() {
 
   const handleUpdate = async () => {
     if (!editingBranch) return;
+    const lat = editForm.officeLatitude.trim();
+    const lng = editForm.officeLongitude.trim();
+    const radius = Number(editForm.officeGeofenceRadiusMeters);
+    if (Boolean(lat) !== Boolean(lng) ||
+        (lat !== "" && (!Number.isFinite(Number(lat)) || Number(lat) < -90 || Number(lat) > 90)) ||
+        (lng !== "" && (!Number.isFinite(Number(lng)) || Number(lng) < -180 || Number(lng) > 180)) ||
+        !Number.isInteger(radius) || radius < 25 || radius > 1000) {
+      toast({ title: "Invalid office location", description: "Enter both valid GPS coordinates and a 25–1000m radius.", variant: "destructive" });
+      return;
+    }
     try {
       const res = await fetch(`/api/branches/${editingBranch.id}`, {
         method: "PATCH",
@@ -456,6 +478,9 @@ export default function BranchesPage() {
           city: editForm.city.trim(),
           cityId: editForm.cityId ? parseInt(editForm.cityId) : null,
           address: editForm.address.trim() || undefined,
+          officeLatitude: lat === "" ? null : Number(lat),
+          officeLongitude: lng === "" ? null : Number(lng),
+          officeGeofenceRadiusMeters: radius,
           phone: editForm.phone.trim() || undefined,
           managerName: editForm.managerName.trim() || undefined,
           isCompanyOperated: editForm.isCompanyOperated,
@@ -1304,6 +1329,35 @@ export default function BranchesPage() {
                       ))}
                     </SelectContent>
                   </Select>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-border bg-muted/30 p-3 space-y-3">
+                <div>
+                  <p className="text-sm font-semibold">Office check-out location</p>
+                  <p className="text-xs text-muted-foreground">
+                    Set the real office GPS coordinates for evening check-out. Morning field check-in remains unrestricted by the office geofence.
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <Label htmlFor="branch-office-lat">Office latitude</Label>
+                    <Input id="branch-office-lat" type="number" step="any" placeholder="Latitude"
+                      value={editForm.officeLatitude}
+                      onChange={(e) => setEditForm(f => ({ ...f, officeLatitude: e.target.value }))} />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="branch-office-lng">Office longitude</Label>
+                    <Input id="branch-office-lng" type="number" step="any" placeholder="Longitude"
+                      value={editForm.officeLongitude}
+                      onChange={(e) => setEditForm(f => ({ ...f, officeLongitude: e.target.value }))} />
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="branch-office-radius">Check-out radius (metres)</Label>
+                  <Input id="branch-office-radius" type="number" min={25} max={1000} step={25}
+                    value={editForm.officeGeofenceRadiusMeters}
+                    onChange={(e) => setEditForm(f => ({ ...f, officeGeofenceRadiusMeters: e.target.value }))} />
                 </div>
               </div>
 

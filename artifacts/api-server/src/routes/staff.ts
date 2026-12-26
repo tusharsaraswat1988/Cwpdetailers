@@ -26,11 +26,13 @@ import {
   handleLocationError,
   parseStaffLocation,
   recordStaffLocation,
+  assertGpsAccuracy,
 } from "../lib/staffLocation/locationService";
 import { assertContactIdentityAvailable } from "../lib/contactIdentity";
 import { uploadWatermarkedVisitPhoto } from "../lib/dcms/watermark";
 import { validateCameraPhoto, ImageValidationError, type ExifPayload } from "../lib/dcms/imageValidation";
-import { AttendanceSelfieError, assertSelfCheckInSelfie, selfCheckInProofRequired } from "../lib/staffAttendance/attendanceSelfie";
+import { AttendanceSelfieError, assertSelfCheckInSelfie, selfCheckInProofRequired, isSelfCheckIn } from "../lib/staffAttendance/attendanceSelfie";
+import { validateOfficeCheckout } from "../lib/staffAttendance/officeCheckout";
 import { projectStaffList, projectStaffRecord } from "../lib/projections/staffProjection";
 import {
   calculateStaffPayout,
@@ -761,6 +763,48 @@ async function handleStaffAttendance(req: Request, res: Response) {
           return res.status(200).json(already);
         }
 
+        // Prevent a second self-checkout from silently rewriting the first.
+        if (req.user?.role === "staff" && already.checkOutTime) {
+          return res.status(409).json({
+            error: "You have already checked out today.",
+            code: "ALREADY_CHECKED_OUT",
+          });
+        }
+
+        // Only staff self-checkout requires the assigned-office geofence.
+        // Admin attendance corrections retain the existing override path.
+        const isSelfCheckout = req.user?.role === "staff" && req.user?.staffId === staffId;
+        let checkoutLocation: ReturnType<typeof parseStaffLocation> = null;
+        let verifiedCheckout: ReturnType<typeof validateOfficeCheckout> | null = null;
+        if (isSelfCheckout) {
+          const [office] = await db.select({
+            latitude: branchesTable.officeLatitude,
+            longitude: branchesTable.officeLongitude,
+            radius: branchesTable.officeGeofenceRadiusMeters,
+          }).from(branchesTable).where(eq(branchesTable.id, staff.branchId)).limit(1);
+          if (office?.latitude == null || office?.longitude == null) {
+            return res.status(409).json({
+              error: "Office check-out is not configured for your branch. Ask your manager to set the office GPS location.",
+              code: "OFFICE_LOCATION_NOT_CONFIGURED",
+            });
+          }
+          try {
+            checkoutLocation = parseStaffLocation(req.body as Record<string, unknown>, { required: true });
+            if (checkoutLocation!.accuracy == null) {
+              return res.status(400).json({ error: "GPS accuracy is required for office check-out.", code: "LOCATION_REQUIRED" });
+            }
+            assertGpsAccuracy(checkoutLocation!.accuracy, true);
+            verifiedCheckout = validateOfficeCheckout(
+              checkoutLocation!.latitude, checkoutLocation!.longitude,
+              office.latitude, office.longitude, office.radius,
+            );
+          } catch (err) {
+            const handled = handleLocationError(err);
+            if (handled) return res.status(handled.status).json(handled.body);
+            throw err;
+          }
+        }
+
         const [updated] = await db.update(attendanceTable)
           .set({
             checkOutTime,
@@ -770,21 +814,32 @@ async function handleStaffAttendance(req: Request, res: Response) {
           .where(eq(attendanceTable.id, already.id))
           .returning();
 
-        // Optionally record punch-out location if provided
-        try {
-          const location = parseStaffLocation(req.body as Record<string, unknown>, { required: false });
-          if (location) {
-            await recordStaffLocation({
-              staffId,
-              action: "attendance",
-              latitude: location.latitude,
-              longitude: location.longitude,
-              accuracy: location.accuracy,
-              metadata: { status: targetStatus, date, checkOutTime, event: "punch_out" },
-            });
+        if (checkoutLocation && verifiedCheckout) {
+          await recordStaffLocation({
+            staffId, action: "attendance",
+            latitude: checkoutLocation.latitude,
+            longitude: checkoutLocation.longitude,
+            accuracy: checkoutLocation.accuracy,
+            geoFenceVerified: true,
+            geoFenceRadiusMeters: verifiedCheckout.geoFenceRadiusMeters,
+            distanceMeters: verifiedCheckout.distanceMeters,
+            targetLatitude: verifiedCheckout.targetLatitude,
+            targetLongitude: verifiedCheckout.targetLongitude,
+            metadata: { status: targetStatus, date, checkOutTime, event: "punch_out", officeVerified: true },
+          });
+        } else if (!isSelfCheckout) {
+          try {
+            const location = parseStaffLocation(req.body as Record<string, unknown>, { required: false });
+            if (location) {
+              await recordStaffLocation({
+                staffId, action: "attendance",
+                latitude: location.latitude, longitude: location.longitude, accuracy: location.accuracy,
+                metadata: { status: targetStatus, date, checkOutTime, event: "admin_punch_out" },
+              });
+            }
+          } catch {
+            // Optional GPS evidence remains non-blocking for administrator corrections.
           }
-        } catch {
-          // Location is non-blocking on punch-out
         }
 
         return res.status(200).json(updated);
@@ -857,6 +912,29 @@ async function handleStaffAttendance(req: Request, res: Response) {
           return res.status(503).json({ error: "Photo upload is not configured. Try again later." });
         }
         throw checkInErr;
+      }
+    }
+
+    // DCC-only staff are exempt from a mandatory selfie under the existing
+    // proof policy, but their morning field check-in must still record GPS.
+    if (!proofRequired && isSelfCheckIn({
+      actorRole: req.user?.role,
+      actorStaffId: req.user?.staffId ?? null,
+      targetStaffId: staffId,
+      status: effectiveStatus,
+    })) {
+      try {
+        const location = parseStaffLocation(req.body as Record<string, unknown>, { required: true });
+        await recordStaffLocation({
+          staffId, action: "attendance",
+          latitude: location!.latitude, longitude: location!.longitude,
+          accuracy: location!.accuracy,
+          metadata: { status: effectiveStatus, date, event: "punch_in" },
+        });
+      } catch (err) {
+        const handled = handleLocationError(err);
+        if (handled) return res.status(handled.status).json(handled.body);
+        throw err;
       }
     }
 

@@ -1,4 +1,4 @@
-import { pgTable, serial, text, boolean, integer, timestamp, json, numeric, uniqueIndex, index } from "drizzle-orm/pg-core";
+import { pgTable, serial, text, boolean, integer, timestamp, json, numeric, doublePrecision, uniqueIndex, index } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { usersTable } from "./users";
@@ -11,6 +11,9 @@ export const branchesTable = pgTable("branches", {
   city: text("city").notNull(),
   cityId: integer("city_id"),
   address: text("address"),
+  officeLatitude: doublePrecision("office_latitude"),
+  officeLongitude: doublePrecision("office_longitude"),
+  officeGeofenceRadiusMeters: integer("office_geofence_radius_meters").notNull().default(150),
   phone: text("phone"),
   managerName: text("manager_name"),
   companyId: integer("company_id"),

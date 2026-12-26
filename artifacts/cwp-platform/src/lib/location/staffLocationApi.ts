@@ -36,11 +36,11 @@ export async function transitionBookingWithLocation(
 
 export type MarkAttendancePayload = {
   date: string;
-  status: string;
+  status?: string;
   checkInTime?: string;
   checkOutTime?: string;
   notes?: string;
-  imageBase64: string;
+  imageBase64?: string;
   exif?: Record<string, unknown> | null;
   capturedAt?: string;
 };
@@ -60,7 +60,7 @@ export async function markAttendanceWithLocation(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     },
-    { operationType: "staff_attendance", label: "Shift check-in" },
+    { operationType: "staff_attendance", label: body.checkOutTime ? "Shift check-out" : "Shift check-in" },
   );
 
   if (result.queued) return { queued: true };

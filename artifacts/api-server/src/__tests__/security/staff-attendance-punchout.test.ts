@@ -6,6 +6,7 @@ const memoryStore = {
   attendance: [] as any[],
   roles: [] as any[],
   locationLogs: [] as any[],
+  office: { latitude: 25.3176, longitude: 83.0062, radius: 150 } as { latitude: number | null; longitude: number | null; radius: number },
 };
 
 function resetStore() {
@@ -60,6 +61,7 @@ function resetStore() {
     { id: 4, staffId: 40, roleSlug: "daily_car_cleaner" },
   ];
   memoryStore.locationLogs = [];
+  memoryStore.office = { latitude: 25.3176, longitude: 83.0062, radius: 150 };
 }
 
 // Mock @workspace/db
@@ -101,6 +103,9 @@ vi.mock("@workspace/db", async (importOriginal) => {
               }
               const found = targetId ? memoryStore.staff.filter((s) => s.id === targetId) : memoryStore.staff;
               return Promise.resolve(found);
+            }
+            if (selectedTable === actual.branchesTable) {
+              return Promise.resolve([memoryStore.office]);
             }
             if (selectedTable === actual.attendanceTable) {
               let rows = memoryStore.attendance;
@@ -233,6 +238,9 @@ describe("SEC-P1-04: Staff Attendance Punch-In, Punch-Out & Status Transition Re
         date: "2026-11-26",
         status: "present",
         checkInTime: "08:30",
+        latitude: 25.35,
+        longitude: 83.03,
+        accuracy: 20,
         notes: "Morning shift start",
       },
       user: {
@@ -322,6 +330,9 @@ describe("SEC-P1-04: Staff Attendance Punch-In, Punch-Out & Status Transition Re
         date: "2026-11-26",
         status: "present",
         checkOutTime: "17:30",
+        latitude: 25.3176,
+        longitude: 83.0062,
+        accuracy: 15,
         notes: "Shift completed on time",
       },
       user: {
@@ -367,6 +378,9 @@ describe("SEC-P1-04: Staff Attendance Punch-In, Punch-Out & Status Transition Re
         date: "2026-11-26",
         status: "half_day",
         checkOutTime: "13:00",
+        latitude: 25.3176,
+        longitude: 83.0062,
+        accuracy: 15,
         notes: "Left early for medical appointment",
       },
       user: {
@@ -409,6 +423,9 @@ describe("SEC-P1-04: Staff Attendance Punch-In, Punch-Out & Status Transition Re
       body: {
         date: "2026-11-26",
         checkOutTime: "18:00",
+        latitude: 25.3176,
+        longitude: 83.0062,
+        accuracy: 15,
         notes: "Overtime completed",
       },
       user: {
@@ -432,6 +449,56 @@ describe("SEC-P1-04: Staff Attendance Punch-In, Punch-Out & Status Transition Re
     expect(res.data.id).toBe(1);
     expect(res.data.checkOutTime).toBe("18:00");
     expect(memoryStore.attendance[0].checkOutTime).toBe("18:00");
+  });
+
+  it("rejects a duplicate self checkout that attempts to change its time", async () => {
+    memoryStore.attendance.push({ id: 1, staffId: 10, date: "2026-11-26", status: "present", checkInTime: "08:30", checkOutTime: "17:30" });
+    const req: any = {
+      params: { id: "10" },
+      body: { date: "2026-11-26", status: "present", checkOutTime: "18:00" },
+      user: { id: 101, role: "staff", staffId: 10, branchId: 1 },
+      scope: { isSuperAdmin: false, staffId: 10, branchIds: [1] },
+      log: { error: vi.fn() },
+    };
+    const res = createMockResponse();
+    await postAttendanceHandler(req, res);
+    expect(res.statusCode).toBe(409);
+    expect(res.data.code).toBe("ALREADY_CHECKED_OUT");
+    expect(memoryStore.attendance[0].checkOutTime).toBe("17:30");
+  });
+
+  it("rejects staff checkout away from the branch office", async () => {
+    memoryStore.attendance.push({ id: 1, staffId: 10, date: "2026-11-26", status: "present", checkInTime: "08:30", checkOutTime: null });
+    const req: any = {
+      params: { id: "10" },
+      body: { date: "2026-11-26", status: "present", checkOutTime: "17:30", latitude: 25.35, longitude: 83.03, accuracy: 10 },
+      user: { id: 101, role: "staff", staffId: 10, branchId: 1 },
+      scope: { isSuperAdmin: false, staffId: 10, branchIds: [1] },
+      log: { error: vi.fn() },
+    };
+    const res = createMockResponse();
+    await postAttendanceHandler(req, res);
+    expect(res.statusCode).toBe(400);
+    expect(res.data.code).toBe("GEOFENCE_FAILED");
+    expect(memoryStore.attendance[0].checkOutTime).toBeNull();
+  });
+
+  it("returns a configuration error when the branch office location is missing", async () => {
+    memoryStore.attendance.push({ id: 1, staffId: 10, date: "2026-11-26", status: "present", checkInTime: "08:30", checkOutTime: null });
+    memoryStore.office.latitude = null;
+    memoryStore.office.longitude = null;
+    const req: any = {
+      params: { id: "10" },
+      body: { date: "2026-11-26", checkOutTime: "17:30", latitude: 25.3176, longitude: 83.0062, accuracy: 10 },
+      user: { id: 101, role: "staff", staffId: 10, branchId: 1 },
+      scope: { isSuperAdmin: false, staffId: 10, branchIds: [1] },
+      log: { error: vi.fn() },
+    };
+    const res = createMockResponse();
+    await postAttendanceHandler(req, res);
+    expect(res.statusCode).toBe(409);
+    expect(res.data.code).toBe("OFFICE_LOCATION_NOT_CONFIGURED");
+    expect(memoryStore.attendance[0].checkOutTime).toBeNull();
   });
 
   it("rejects punch-out when staff is currently marked absent (400 INVALID_PUNCHOUT_STATUS)", async () => {
