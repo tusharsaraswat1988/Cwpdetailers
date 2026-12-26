@@ -31,7 +31,7 @@ import {
 import { assertContactIdentityAvailable } from "../lib/contactIdentity";
 import { uploadWatermarkedVisitPhoto } from "../lib/dcms/watermark";
 import { validateCameraPhoto, ImageValidationError, type ExifPayload } from "../lib/dcms/imageValidation";
-import { AttendanceSelfieError, assertSelfCheckInSelfie, selfCheckInProofRequired } from "../lib/staffAttendance/attendanceSelfie";
+import { AttendanceSelfieError, assertSelfCheckInSelfie, selfCheckInProofRequired, isSelfCheckIn } from "../lib/staffAttendance/attendanceSelfie";
 import { validateOfficeCheckout } from "../lib/staffAttendance/officeCheckout";
 import { projectStaffList, projectStaffRecord } from "../lib/projections/staffProjection";
 import {
@@ -763,6 +763,14 @@ async function handleStaffAttendance(req: Request, res: Response) {
           return res.status(200).json(already);
         }
 
+        // Prevent a second self-checkout from silently rewriting the first.
+        if (req.user?.role === "staff" && already.checkOutTime) {
+          return res.status(409).json({
+            error: "You have already checked out today.",
+            code: "ALREADY_CHECKED_OUT",
+          });
+        }
+
         // Only staff self-checkout requires the assigned-office geofence.
         // Admin attendance corrections retain the existing override path.
         const isSelfCheckout = req.user?.role === "staff" && req.user?.staffId === staffId;
@@ -782,6 +790,9 @@ async function handleStaffAttendance(req: Request, res: Response) {
           }
           try {
             checkoutLocation = parseStaffLocation(req.body as Record<string, unknown>, { required: true });
+            if (checkoutLocation!.accuracy == null) {
+              return res.status(400).json({ error: "GPS accuracy is required for office check-out.", code: "LOCATION_REQUIRED" });
+            }
             assertGpsAccuracy(checkoutLocation!.accuracy, true);
             verifiedCheckout = validateOfficeCheckout(
               checkoutLocation!.latitude, checkoutLocation!.longitude,
@@ -901,6 +912,29 @@ async function handleStaffAttendance(req: Request, res: Response) {
           return res.status(503).json({ error: "Photo upload is not configured. Try again later." });
         }
         throw checkInErr;
+      }
+    }
+
+    // DCC-only staff are exempt from a mandatory selfie under the existing
+    // proof policy, but their morning field check-in must still record GPS.
+    if (!proofRequired && isSelfCheckIn({
+      actorRole: req.user?.role,
+      actorStaffId: req.user?.staffId ?? null,
+      targetStaffId: staffId,
+      status: effectiveStatus,
+    })) {
+      try {
+        const location = parseStaffLocation(req.body as Record<string, unknown>, { required: true });
+        await recordStaffLocation({
+          staffId, action: "attendance",
+          latitude: location!.latitude, longitude: location!.longitude,
+          accuracy: location!.accuracy,
+          metadata: { status: effectiveStatus, date, event: "punch_in" },
+        });
+      } catch (err) {
+        const handled = handleLocationError(err);
+        if (handled) return res.status(handled.status).json(handled.body);
+        throw err;
       }
     }
 
