@@ -67,7 +67,7 @@ export default function StaffDashboardPage() {
     enabled: Boolean(user?.staffId),
   });
 
-  const todayIsoDate = new Date().toISOString().split("T")[0];
+  const todayIsoDate = new Date(Date.now() + 330 * 60_000).toISOString().split("T")[0]; // IST business day
   const { data: attendanceData } = useGetStaffAttendance(
     user?.staffId ?? 0,
     { month: todayIsoDate.slice(0, 7) },
@@ -82,6 +82,7 @@ export default function StaffDashboardPage() {
         todayAttendance.status === "checked_in")
   );
 
+  const isCheckedOut = Boolean(todayAttendance?.checkOutTime);
   const canDailyClean = myRoles?.slugs.includes(OPERATIONAL_ROLE_SLUGS.DAILY_CAR_CLEANER) ?? true;
 
   // Local storage optimistic records
@@ -107,23 +108,24 @@ export default function StaffDashboardPage() {
       date: string;
       status: string;
       checkInTime?: string;
-      imageBase64: string;
+      checkOutTime?: string;
+      imageBase64?: string;
       exif?: Record<string, unknown> | null;
       capturedAt?: string;
     }) => markAttendanceWithLocation(user?.staffId ?? jobs.staffId!, payload),
-    onSuccess: (data) => {
+    onSuccess: (data, variables) => {
       const activeStaffId = user?.staffId ?? jobs.staffId;
       if (activeStaffId != null) {
         qc.invalidateQueries({ queryKey: getGetStaffAttendanceQueryKey(activeStaffId) });
       }
       if (isOfflineQueued(data)) {
         toast({
-          title: t("attendance_checked_in"),
+          title: variables.checkOutTime ? "Check-out saved for sync" : t("attendance_checked_in"),
           description: queuedSavedMessage("punch"),
         });
         return;
       }
-      toast({ title: t("attendance_checked_in"), description: "Selfie and GPS recorded for shift check-in" });
+      toast({ title: variables.checkOutTime ? "Checked out" : t("attendance_checked_in"), description: variables.checkOutTime ? "Office location verified. Duty completed." : "Selfie and GPS recorded for shift check-in" });
     },
   });
 
@@ -145,6 +147,25 @@ export default function StaffDashboardPage() {
       toast({
         title: "Check-in failed",
         description: err instanceof Error ? err.message : "Selfie capture failed",
+        variant: "destructive",
+      });
+    }
+  }
+
+  async function handleAttendanceCheckOut() {
+    if (!isCheckedIn || isCheckedOut || markMutation.isPending) return;
+    try {
+      await markMutation.mutateAsync({
+        date: todayIsoDate,
+        status: todayAttendance?.status ?? "present",
+        checkOutTime: new Date().toLocaleTimeString("en-GB", {
+          timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: false,
+        }),
+      });
+    } catch (err) {
+      toast({
+        title: "Check-out failed",
+        description: err instanceof Error ? err.message : "Could not verify your office location",
         variant: "destructive",
       });
     }
@@ -342,7 +363,7 @@ export default function StaffDashboardPage() {
         {isCheckedIn && (
           <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
             <Check size={12} className="text-emerald-600" />
-            <span>{t("attendance_verified")}{todayAttendance?.checkInTime ? ` (${todayAttendance.checkInTime})` : ""}</span>
+            <span>{isCheckedOut ? "Duty completed" : t("attendance_verified")}{todayAttendance?.checkInTime ? ` (${todayAttendance.checkInTime})` : ""}</span>
           </div>
         )}
       </div>
@@ -382,6 +403,21 @@ export default function StaffDashboardPage() {
                 <span>{t("attendance_check_in")}</span>
               </>
             )}
+          </button>
+        </div>
+      )}
+
+      {isCheckedIn && !isCheckedOut && (
+        <div className="rounded-2xl border border-border bg-card p-4 space-y-3 staff-elevated" data-testid="dashboard-checkout-card">
+          <div>
+            <p className="text-sm font-semibold text-foreground">Evening check-out</p>
+            <p className="text-xs text-muted-foreground">Check out once at your assigned office. GPS location must be verified.</p>
+          </div>
+          <button type="button" onClick={() => void handleAttendanceCheckOut()}
+            disabled={markMutation.isPending}
+            data-testid="staff-check-out-btn"
+            className="w-full min-h-11 rounded-xl border border-primary/30 bg-primary/10 px-4 py-2 text-sm font-semibold text-primary hover:bg-primary/20 disabled:opacity-60">
+            {markMutation.isPending ? "Checking office location…" : "Check Out"}
           </button>
         </div>
       )}
