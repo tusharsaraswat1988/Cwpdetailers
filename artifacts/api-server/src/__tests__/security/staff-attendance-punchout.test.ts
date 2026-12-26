@@ -238,6 +238,9 @@ describe("SEC-P1-04: Staff Attendance Punch-In, Punch-Out & Status Transition Re
         date: "2026-11-26",
         status: "present",
         checkInTime: "08:30",
+        latitude: 25.35,
+        longitude: 83.03,
+        accuracy: 20,
         notes: "Morning shift start",
       },
       user: {
@@ -446,6 +449,22 @@ describe("SEC-P1-04: Staff Attendance Punch-In, Punch-Out & Status Transition Re
     expect(res.data.id).toBe(1);
     expect(res.data.checkOutTime).toBe("18:00");
     expect(memoryStore.attendance[0].checkOutTime).toBe("18:00");
+  });
+
+  it("rejects a duplicate self checkout that attempts to change its time", async () => {
+    memoryStore.attendance.push({ id: 1, staffId: 10, date: "2026-11-26", status: "present", checkInTime: "08:30", checkOutTime: "17:30" });
+    const req: any = {
+      params: { id: "10" },
+      body: { date: "2026-11-26", status: "present", checkOutTime: "18:00" },
+      user: { id: 101, role: "staff", staffId: 10, branchId: 1 },
+      scope: { isSuperAdmin: false, staffId: 10, branchIds: [1] },
+      log: { error: vi.fn() },
+    };
+    const res = createMockResponse();
+    await postAttendanceHandler(req, res);
+    expect(res.statusCode).toBe(409);
+    expect(res.data.code).toBe("ALREADY_CHECKED_OUT");
+    expect(memoryStore.attendance[0].checkOutTime).toBe("17:30");
   });
 
   it("rejects staff checkout away from the branch office", async () => {
