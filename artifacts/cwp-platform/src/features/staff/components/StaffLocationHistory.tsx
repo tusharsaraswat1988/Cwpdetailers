@@ -35,12 +35,17 @@ export function StaffLocationHistory({ staffId, month }: { staffId: number; mont
               {row.bookingId && (
                 <Badge variant="outline" className="text-[10px]">Booking #{row.bookingId}</Badge>
               )}
-              {row.geoFenceVerified === true && (
+              {row.action === "attendance" && (
+                <Badge variant="outline" className="text-[10px]">
+                  {row.geoFenceVerified === true ? "Office verified" : "GPS recorded"}
+                </Badge>
+              )}
+              {row.action !== "attendance" && row.geoFenceVerified === true && (
                 <Badge className="text-[10px] bg-green-500/10 text-green-700 border-green-500/30">
                   <ShieldCheck size={10} className="mr-1" />In zone
                 </Badge>
               )}
-              {row.geoFenceVerified === false && (
+              {row.action !== "attendance" && row.geoFenceVerified === false && (
                 <Badge variant="destructive" className="text-[10px]">
                   <ShieldX size={10} className="mr-1" />Outside zone
                 </Badge>
