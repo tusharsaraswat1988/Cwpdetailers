@@ -143,6 +143,7 @@ export type DcmsVisitRow = {
 };
 
 export type ServiceHistoryVisitCell = {
+  gpsStatus?: "recorded" | "basement_fallback" | "missing";
   visitId: number;
   time: string;
   staffName: string;
