@@ -16,6 +16,7 @@ import {
 import { eq, and, desc, sql, gte, lte, inArray } from "drizzle-orm";
 import { logDcmsActivity } from "./auditLog";
 import { isWithinRadius, validateBasementGpsFallback } from "./geoFence";
+import { visitGpsStatus, type VisitGpsStatus } from "./visitGpsStatus";
 import { uploadWatermarkedVisitPhoto } from "./watermark";
 import { validateCameraPhoto, sanitizeExifForStorage, ImageValidationError, type ExifPayload } from "./imageValidation";
 import { emitNotificationEvent } from "./notificationEvents";
@@ -1099,6 +1100,7 @@ export async function listWashes(filters?: Parameters<typeof listVisits>[0]) {
 }
 
 export type ServiceHistoryVisitCell = {
+  gpsStatus: VisitGpsStatus;
   visitId: number;
   time: string;
   staffName: string;
@@ -1134,6 +1136,7 @@ function toVisitCell(
 ): ServiceHistoryVisitCell {
   return {
     visitId: visit.id,
+    gpsStatus: visitGpsStatus(visit),
     time: visit.visitTime instanceof Date ? visit.visitTime.toISOString() : String(visit.visitTime),
     staffName,
     photoUrl: visit.photoUrl,
