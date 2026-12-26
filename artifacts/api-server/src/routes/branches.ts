@@ -113,6 +113,7 @@ router.patch("/branches/:id", async (req, res) => {
       name, city, cityId, address, phone, managerName, isActive,
       code, franchiseeId, legalEntityId, isCompanyOperated,
       status, serviceAvailability, operationalNotes,
+      officeLatitude, officeLongitude, officeGeofenceRadiusMeters,
     } = req.body;
     const updateData: Record<string, unknown> = { updatedAt: new Date() };
     if (name !== undefined) updateData.name = name;
@@ -120,6 +121,24 @@ router.patch("/branches/:id", async (req, res) => {
     if (city !== undefined) updateData.city = city;
     if (cityId !== undefined) updateData.cityId = cityId ? parseInt(cityId) : null;
     if (address !== undefined) updateData.address = address;
+    if (officeLatitude !== undefined || officeLongitude !== undefined) {
+      const lat = officeLatitude === undefined ? existing.officeLatitude : officeLatitude;
+      const lng = officeLongitude === undefined ? existing.officeLongitude : officeLongitude;
+      if ((lat === null) !== (lng === null) ||
+          (lat !== null && (!Number.isFinite(Number(lat)) || lat === "" || Number(lat) < -90 || Number(lat) > 90)) ||
+          (lng !== null && (!Number.isFinite(Number(lng)) || lng === "" || Number(lng) < -180 || Number(lng) > 180))) {
+        return res.status(400).json({ error: "Supply both valid office GPS coordinates, or clear both." });
+      }
+      updateData.officeLatitude = lat === null ? null : Number(lat);
+      updateData.officeLongitude = lng === null ? null : Number(lng);
+    }
+    if (officeGeofenceRadiusMeters !== undefined) {
+      const radius = Number(officeGeofenceRadiusMeters);
+      if (!Number.isInteger(radius) || radius < 25 || radius > 1000) {
+        return res.status(400).json({ error: "Office geofence radius must be between 25 and 1000 metres." });
+      }
+      updateData.officeGeofenceRadiusMeters = radius;
+    }
     const phoneField = applyOptionalContactPhoneField(req.body, "phone", updateData);
     if (!phoneField.ok) return res.status(400).json({ error: phoneField.error });
     if (managerName !== undefined) updateData.managerName = managerName;
