@@ -62,8 +62,9 @@ export default defineConfig({
         // HTML is served NetworkFirst in sw.ts — do not pin unrevisioned /index.html.
         globPatterns: ["**/*.{js,css,ico,png,svg,woff2,json}"],
         globIgnores: ["**/index.html"],
-        // Main bundle exceeds Workbox default 2 MiB precache limit.
-        maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+        // Keep the current 6.79 MB application bundle available offline.
+        // Bounded hotfix; route-level code splitting should reduce this budget later.
+        maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
       },
       workbox: {
         globPatterns: ["**/*.{js,css,ico,png,svg,woff2,json}"],
