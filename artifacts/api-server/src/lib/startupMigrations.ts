@@ -1589,6 +1589,11 @@ export async function ensureStartupMigrations(): Promise<void> {
     `);
 
 
+    // Migration 091: Branch office coordinates for two-punch staff attendance.
+    await execStep("091_branch_office_latitude", `ALTER TABLE branches ADD COLUMN IF NOT EXISTS office_latitude DOUBLE PRECISION;`);
+    await execStep("091_branch_office_longitude", `ALTER TABLE branches ADD COLUMN IF NOT EXISTS office_longitude DOUBLE PRECISION;`);
+    await execStep("091_branch_office_radius", `ALTER TABLE branches ADD COLUMN IF NOT EXISTS office_geofence_radius_meters INTEGER NOT NULL DEFAULT 150;`);
+
     logger.info("Startup schema migrations verified successfully.");
   } catch (err) {
     logger.error({ err }, "Startup schema migration error (non-fatal, continuing)");
