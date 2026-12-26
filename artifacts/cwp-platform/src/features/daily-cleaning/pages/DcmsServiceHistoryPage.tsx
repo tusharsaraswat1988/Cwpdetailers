@@ -72,6 +72,11 @@ function VisitCell({ cell, label }: { cell?: ServiceHistoryVisitCell; label: str
       ) : (
         <p className="text-[11px] text-muted-foreground">No photo</p>
       )}
+      {cell.gpsStatus && (
+        <p className="text-xs text-muted-foreground">
+          {cell.gpsStatus === "recorded" ? "GPS recorded" : cell.gpsStatus === "basement_fallback" ? "Basement GPS fallback" : "GPS missing"}
+        </p>
+      )}
       {cell.rejectionReason ? (
         <p className="text-[11px] text-destructive">{cell.rejectionReason}</p>
       ) : null}
